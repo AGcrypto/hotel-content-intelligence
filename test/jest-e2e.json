@@ -1,0 +1,23 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": ".",
+  "setupFiles": ["<rootDir>/setup-env.ts"],
+  "testEnvironment": "node",
+  "testRegex": ".e2e-spec.ts$",
+  "transform": {
+    "^.+\\.(t|j)s$": "ts-jest"
+  },
+  "moduleNameMapper": {
+    "^@hotelier/common(.*)$": "<rootDir>/../libs/common/src$1",
+    "^@hotelier/database(.*)$": "<rootDir>/../libs/database/src$1",
+    "^@hotelier/normalization(.*)$": "<rootDir>/../libs/normalization/src$1",
+    "^@hotelier/matching(.*)$": "<rootDir>/../libs/matching/src$1",
+    "^@hotelier/providers(.*)$": "<rootDir>/../libs/providers/src$1",
+    "^@hotelier/enrichment(.*)$": "<rootDir>/../libs/enrichment/src$1",
+    "^@hotelier/media(.*)$": "<rootDir>/../libs/media/src$1",
+    "^@hotelier/geo(.*)$": "<rootDir>/../libs/geo/src$1",
+    "^@hotelier/search(.*)$": "<rootDir>/../libs/search/src$1",
+    "^@hotelier/events(.*)$": "<rootDir>/../libs/events/src$1",
+    "^@hotelier/ingestion(.*)$": "<rootDir>/../libs/ingestion/src$1"
+  }
+}

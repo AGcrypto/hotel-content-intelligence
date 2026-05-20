@@ -1,0 +1,20 @@
+ARG APP_NAME=hotel-content-worker
+FROM node:20-alpine AS builder
+WORKDIR /app
+ARG APP_NAME
+COPY package*.json ./
+COPY prisma ./prisma/
+RUN npm ci
+COPY . .
+RUN npx prisma generate
+RUN npm run build ${APP_NAME}
+
+FROM node:20-alpine
+WORKDIR /app
+ARG APP_NAME
+ENV APP_NAME=${APP_NAME}
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/package.json ./
+COPY --from=builder /app/prisma ./prisma
+CMD node dist/apps/${APP_NAME}/main.js

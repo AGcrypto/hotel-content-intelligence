@@ -1,0 +1,46 @@
+module.exports = {
+  moduleFileExtensions: ['js', 'json', 'ts'],
+  rootDir: '.',
+  testRegex: '.*\\.spec\\.ts$',
+  transform: {
+    '^.+\\.(t|j)s$': 'ts-jest',
+  },
+  collectCoverageFrom: [
+    'libs/**/src/**/*.ts',
+    '!libs/**/src/index.ts',
+    '!libs/**/src/**/*.module.ts',
+    '!libs/**/src/**/*.dto.ts',
+    '!libs/**/src/**/interfaces/**',
+  ],
+  coverageDirectory: './coverage',
+  coverageThreshold: {
+    global: { branches: 70, functions: 75, lines: 80, statements: 80 },
+    './libs/normalization/src/': {
+      branches: 85,
+      functions: 90,
+      lines: 90,
+      statements: 90,
+    },
+    './libs/matching/src/': {
+      branches: 85,
+      functions: 90,
+      lines: 90,
+      statements: 90,
+    },
+  },
+  testEnvironment: 'node',
+  roots: ['<rootDir>/libs/', '<rootDir>/apps/'],
+  moduleNameMapper: {
+    '^@hotelier/common(.*)$': '<rootDir>/libs/common/src$1',
+    '^@hotelier/database(.*)$': '<rootDir>/libs/database/src$1',
+    '^@hotelier/normalization(.*)$': '<rootDir>/libs/normalization/src$1',
+    '^@hotelier/matching(.*)$': '<rootDir>/libs/matching/src$1',
+    '^@hotelier/providers(.*)$': '<rootDir>/libs/providers/src$1',
+    '^@hotelier/enrichment(.*)$': '<rootDir>/libs/enrichment/src$1',
+    '^@hotelier/media(.*)$': '<rootDir>/libs/media/src$1',
+    '^@hotelier/geo(.*)$': '<rootDir>/libs/geo/src$1',
+    '^@hotelier/search(.*)$': '<rootDir>/libs/search/src$1',
+    '^@hotelier/events(.*)$': '<rootDir>/libs/events/src$1',
+    '^@hotelier/ingestion(.*)$': '<rootDir>/libs/ingestion/src$1',
+  },
+};

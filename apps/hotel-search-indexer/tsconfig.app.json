@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "outDir": "../../dist/apps/hotel-search-indexer" },
+  "include": ["src/**/*", "../../libs/**/*", "../../types/**/*"]
+}

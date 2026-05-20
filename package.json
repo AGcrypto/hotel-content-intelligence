@@ -1,0 +1,99 @@
+{
+  "name": "hotelier-content-intelligence",
+  "version": "1.0.0",
+  "description": "Hotel Content Intelligence Service — aggregation, enrichment, normalization, mapping",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "nest build",
+    "build:all": "nest build hotel-content-api && nest build hotel-content-worker && nest build hotel-mapping-worker && nest build hotel-enrichment-worker && nest build hotel-media-worker && nest build hotel-search-indexer",
+    "format": "prettier --write \"apps/**/*.ts\" \"libs/**/*.ts\"",
+    "start:api": "nest start hotel-content-api",
+    "start:api:dev": "nest start hotel-content-api --watch",
+    "start:content-worker": "nest start hotel-content-worker",
+    "start:mapping-worker": "nest start hotel-mapping-worker",
+    "start:enrichment-worker": "nest start hotel-enrichment-worker",
+    "start:media-worker": "nest start hotel-media-worker",
+    "start:search-indexer": "nest start hotel-search-indexer",
+    "lint": "eslint \"{apps,libs}/**/*.ts\" --fix",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:cov": "jest --coverage",
+    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:migrate:deploy": "prisma migrate deploy",
+    "prisma:studio": "prisma studio",
+    "prisma:seed": "ts-node -r tsconfig-paths/register prisma/seed.ts",
+    "dev:bootstrap": "bash scripts/dev-bootstrap.sh",
+    "dev:infra": "docker compose up -d postgres redis",
+    "pipeline:run": "ts-node -r tsconfig-paths/register --files scripts/run-pipeline.ts",
+    "prepare": "husky"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1049.0",
+    "@elastic/elasticsearch": "^8.17.0",
+    "@nestjs/bullmq": "^11.0.2",
+    "@nestjs/common": "^11.0.12",
+    "@nestjs/config": "^4.0.2",
+    "@nestjs/core": "^11.0.12",
+    "@nestjs/platform-express": "^11.0.12",
+    "@nestjs/swagger": "^11.1.0",
+    "@prisma/client": "^6.6.0",
+    "bullmq": "^5.44.4",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.1",
+    "fast-levenshtein": "^3.0.0",
+    "ioredis": "^5.6.0",
+    "jaro-winkler": "^0.2.8",
+    "ngeohash": "^0.6.3",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "sharp": "^0.33.5",
+    "transliteration": "^2.3.5",
+    "uuid": "^11.1.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.6",
+    "@nestjs/schematics": "^11.0.3",
+    "@nestjs/testing": "^11.0.12",
+    "@types/express": "^5.0.1",
+    "@types/fast-levenshtein": "^0.0.4",
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.14.0",
+    "@types/supertest": "^6.0.3",
+    "@types/uuid": "^10.0.0",
+    "@typescript-eslint/eslint-plugin": "^8.29.0",
+    "@typescript-eslint/parser": "^8.29.0",
+    "eslint": "^9.23.0",
+    "eslint-config-prettier": "^10.1.1",
+    "eslint-plugin-prettier": "^5.2.5",
+    "husky": "^9.1.7",
+    "jest": "^29.7.0",
+    "lint-staged": "^15.5.0",
+    "prettier": "^3.5.3",
+    "prisma": "^6.6.0",
+    "source-map-support": "^0.5.21",
+    "supertest": "^7.1.0",
+    "ts-jest": "^29.3.1",
+    "ts-loader": "^9.5.2",
+    "ts-node": "^10.9.2",
+    "tsconfig-paths": "^4.2.0",
+    "typescript": "^5.8.2"
+  },
+  "lint-staged": {
+    "*.{ts,json,md}": [
+      "prettier --write"
+    ],
+    "*.ts": [
+      "eslint --fix"
+    ]
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "prisma": {
+    "seed": "ts-node -r tsconfig-paths/register prisma/seed.ts"
+  }
+}

@@ -1,0 +1,810 @@
+// Hotel Content Intelligence Service — Prisma Schema
+// Requires PostgreSQL with PostGIS extension
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis(version: "3.4.0"), uuidOssp(map: "uuid-ossp")]
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum ContentProvider {
+  SLETAT
+  EXPEDIA
+  HOTELBEDS
+  DOTW
+  RATEHAWK
+  WEBBEDS
+  JUNIPER
+  BOOKING
+  AGODA
+  GOOGLE_HOTELS
+  GOOGLE_PLACES
+  OPENSTREETMAP
+  WIKIDATA
+  OFFICIAL_WEBSITE
+  CUSTOM_XML
+  INTERNAL
+  AI_GENERATED
+}
+
+enum IngestionStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  PARTIAL
+  SKIPPED
+}
+
+enum MappingStatus {
+  UNMAPPED
+  AUTO_MAPPED
+  PENDING_REVIEW
+  MANUALLY_APPROVED
+  REJECTED
+  SPLIT
+  MERGED
+}
+
+enum MatchLevel {
+  DETERMINISTIC
+  FUZZY
+  SEMANTIC
+  PHOTO
+  MANUAL
+}
+
+enum ContentLanguage {
+  EN
+  RU
+  UZ
+  TJ
+  TR
+  AR
+}
+
+enum PhotoCategory {
+  EXTERIOR
+  LOBBY
+  ROOM
+  SUITE
+  BATHROOM
+  RESTAURANT
+  BAR
+  POOL
+  BEACH
+  SPA
+  GYM
+  KIDS
+  WATERPARK
+  AERIAL
+  VILLA
+  OVERWATER_VILLA
+  INFRASTRUCTURE
+  CONFERENCE
+  GOLF
+  MARINA
+  OTHER
+}
+
+enum BeachType {
+  PRIVATE
+  PUBLIC
+  SHARED
+}
+
+enum BeachDistanceCategory {
+  BEACHFRONT
+  FIRST_LINE
+  SHUTTLE_ACCESS
+  WALKING_DISTANCE
+  DRIVING_DISTANCE
+}
+
+enum BeachSurface {
+  SAND
+  WHITE_SAND
+  PEBBLE
+  CORAL
+  MIXED
+  ROCKY
+}
+
+enum SeaEntranceType {
+  SMOOTH
+  CORAL
+  PONTON
+  DEEP_WATER
+  GRADUAL
+}
+
+enum ReviewAction {
+  APPROVE
+  REJECT
+  MERGE
+  SPLIT
+  OVERRIDE_CANONICAL
+}
+
+enum SyncType {
+  FULL
+  INCREMENTAL
+  DELTA
+  REPROCESS
+}
+
+enum HotelSegment {
+  LUXURY
+  PREMIUM_RESORT
+  FAMILY_RESORT
+  ADULTS_ONLY
+  SPA_WELLNESS
+  DIVING
+  GOLF
+  BUSINESS
+  HONEYMOON
+}
+
+enum DataConfidence {
+  VERIFIED
+  HIGH
+  MEDIUM
+  LOW
+  AI_GENERATED
+  UNVERIFIED
+}
+
+enum JobStatus {
+  QUEUED
+  ACTIVE
+  COMPLETED
+  FAILED
+  DELAYED
+  CANCELLED
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SOURCE PRIORITY & RELIABILITY
+// ─────────────────────────────────────────────────────────────────────────────
+
+model ContentSourceConfig {
+  id                    String          @id @default(uuid()) @db.Uuid
+  provider              ContentProvider @unique
+  sourcePriority        Int             @map("source_priority")
+  sourceReliabilityScore Decimal        @map("source_reliability_score") @db.Decimal(5, 2)
+  isEnrichmentSource    Boolean         @default(false) @map("is_enrichment_source")
+  isIngestionSource     Boolean         @default(true) @map("is_ingestion_source")
+  rateLimitPerMinute    Int?            @map("rate_limit_per_minute")
+  createdAt             DateTime        @default(now()) @map("created_at")
+  updatedAt             DateTime        @updatedAt @map("updated_at")
+
+  @@map("content_source_configs")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// RAW PAYLOAD STORAGE (immutable, versioned)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model SupplierRawPayload {
+  id              String          @id @default(uuid()) @db.Uuid
+  provider        ContentProvider
+  externalHotelId String          @map("external_hotel_id")
+  payloadVersion  Int             @default(1) @map("payload_version")
+  rawJson         Json            @map("raw_json")
+  checksum        String          @db.VarChar(64)
+  providerMetadata Json?          @map("provider_metadata")
+  ingestedAt      DateTime        @default(now()) @map("ingested_at")
+  supplierHotelId String?         @map("supplier_hotel_id") @db.Uuid
+
+  supplierHotel SupplierHotel? @relation(fields: [supplierHotelId], references: [id])
+
+  @@unique([provider, externalHotelId, payloadVersion])
+  @@index([provider, externalHotelId])
+  @@index([checksum])
+  @@index([ingestedAt])
+  @@map("supplier_raw_payloads")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SYNC CHECKPOINTS
+// ─────────────────────────────────────────────────────────────────────────────
+
+model ProviderSyncCheckpoint {
+  id                String          @id @default(uuid()) @db.Uuid
+  provider          ContentProvider
+  syncType          SyncType        @map("sync_type")
+  lastSyncAt        DateTime?       @map("last_sync_at")
+  lastSyncVersion   String?         @map("last_sync_version")
+  cursor            String?
+  status            IngestionStatus @default(PENDING)
+  hotelsProcessed   Int             @default(0) @map("hotels_processed")
+  hotelsCreated     Int             @default(0) @map("hotels_created")
+  hotelsUpdated     Int             @default(0) @map("hotels_updated")
+  hotelsSkipped     Int             @default(0) @map("hotels_skipped")
+  hotelsFailed      Int             @default(0) @map("hotels_failed")
+  errorMessage      String?         @map("error_message")
+  statistics        Json?
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  @@index([provider, syncType])
+  @@map("provider_sync_checkpoints")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MASTER HOTEL (canonical entity)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model MasterHotel {
+  id                  String    @id @default(uuid()) @db.Uuid
+  canonicalName       String    @map("canonical_name")
+  normalizedName      String    @map("normalized_name")
+  slug                String    @unique
+  starRating          Int?      @map("star_rating")
+  brandName           String?   @map("brand_name")
+  chainName           String?   @map("chain_name")
+  segment             HotelSegment?
+  isActive            Boolean   @default(true) @map("is_active")
+  isResort            Boolean   @default(false) @map("is_resort")
+  isAdultsOnly        Boolean   @default(false) @map("is_adults_only")
+  isUltraAllInclusive Boolean   @default(false) @map("is_ultra_all_inclusive")
+  isBeachfront        Boolean   @default(false) @map("is_beachfront")
+  hasPrivateBeach     Boolean   @default(false) @map("has_private_beach")
+  hasWaterpark        Boolean   @default(false) @map("has_waterpark")
+  hasOverwaterVillas Boolean   @default(false) @map("has_overwater_villas")
+  tenantId            String?   @map("tenant_id") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+  deletedAt           DateTime? @map("deleted_at")
+
+  aliases           MasterHotelAlias[]
+  geoData           HotelGeoData?
+  descriptions      HotelDescription[]
+  amenities         HotelAmenity[]
+  photos            HotelPhoto[]
+  rooms             HotelRoom[]
+  roomTypes         HotelRoomType[]
+  qualityScore      HotelQualityScore?
+  contentSources    HotelContentSource[]
+  supplierMappings  HotelSupplierMapping[]
+  mappingReviews    HotelMappingReview[]
+  beachInfo         ResortBeachInfo?
+  resortInfra       ResortInfrastructure?
+  resortGeo         ResortGeoEnrichment?
+  tags              HotelTag[]
+  fieldAttributions CanonicalFieldAttribution[]
+
+  @@index([normalizedName])
+  @@index([starRating])
+  @@index([brandName])
+  @@index([isActive, deletedAt])
+  @@index([tenantId])
+  @@map("master_hotels")
+}
+
+model MasterHotelAlias {
+  id            String          @id @default(uuid()) @db.Uuid
+  masterHotelId String          @map("master_hotel_id") @db.Uuid
+  aliasName     String          @map("alias_name")
+  normalizedAlias String        @map("normalized_alias")
+  language      ContentLanguage?
+  source        ContentProvider?
+  createdAt     DateTime        @default(now()) @map("created_at")
+
+  masterHotel MasterHotel @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+
+  @@index([normalizedAlias])
+  @@index([masterHotelId])
+  @@map("master_hotel_aliases")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SUPPLIER HOTEL
+// ─────────────────────────────────────────────────────────────────────────────
+
+model SupplierHotel {
+  id                String          @id @default(uuid()) @db.Uuid
+  provider          ContentProvider
+  externalId        String          @map("external_id")
+  name              String
+  normalizedName    String?         @map("normalized_name")
+  starRating        Int?            @map("star_rating")
+  countryCode       String?         @map("country_code") @db.VarChar(3)
+  cityName          String?         @map("city_name")
+  address           String?
+  latitude          Decimal?        @db.Decimal(10, 7)
+  longitude         Decimal?        @db.Decimal(10, 7)
+  geoHash           String?         @map("geo_hash") @db.VarChar(12)
+  ingestionStatus   IngestionStatus @default(PENDING) @map("ingestion_status")
+  mappingStatus     MappingStatus   @default(UNMAPPED) @map("mapping_status")
+  lastSyncAt        DateTime?       @map("last_sync_at")
+  syncVersion       String?         @map("sync_version")
+  isDeleted         Boolean         @default(false) @map("is_deleted")
+  rawDataChecksum   String?         @map("raw_data_checksum") @db.VarChar(64)
+  providerMetadata  Json?           @map("provider_metadata")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  rawPayloads  SupplierRawPayload[]
+  mapping      HotelSupplierMapping?
+  geoData      SupplierHotelGeo?
+
+  @@unique([provider, externalId])
+  @@index([normalizedName])
+  @@index([countryCode, cityName])
+  @@index([geoHash])
+  @@index([mappingStatus])
+  @@index([starRating])
+  @@map("supplier_hotels")
+}
+
+model SupplierHotelGeo {
+  id              String   @id @default(uuid()) @db.Uuid
+  supplierHotelId String   @unique @map("supplier_hotel_id") @db.Uuid
+  latitude        Decimal  @db.Decimal(10, 7)
+  longitude       Decimal  @db.Decimal(10, 7)
+  geoHash         String   @map("geo_hash") @db.VarChar(12)
+  countryCode     String   @map("country_code") @db.VarChar(3)
+  cityName        String?  @map("city_name")
+  district        String?
+  postalCode      String?  @map("postal_code")
+  // PostGIS point stored via raw SQL migration
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  supplierHotel SupplierHotel @relation(fields: [supplierHotelId], references: [id], onDelete: Cascade)
+
+  @@index([geoHash])
+  @@index([countryCode, cityName])
+  @@map("supplier_hotel_geo")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HOTEL SUPPLIER MAPPING
+// ─────────────────────────────────────────────────────────────────────────────
+
+model HotelSupplierMapping {
+  id                String        @id @default(uuid()) @db.Uuid
+  masterHotelId     String        @map("master_hotel_id") @db.Uuid
+  supplierHotelId   String        @unique @map("supplier_hotel_id") @db.Uuid
+  confidenceScore   Decimal       @map("confidence_score") @db.Decimal(5, 2)
+  matchLevel        MatchLevel    @map("match_level")
+  scoringBreakdown  Json          @map("scoring_breakdown")
+  mappingStatus     MappingStatus @default(AUTO_MAPPED) @map("mapping_status")
+  isPrimary         Boolean       @default(false) @map("is_primary")
+  mappedAt          DateTime      @default(now()) @map("mapped_at")
+  mappedBy          String?       @map("mapped_by")
+  reviewedAt        DateTime?     @map("reviewed_at")
+  reviewedBy        String?       @map("reviewed_by")
+
+  masterHotel   MasterHotel   @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+  supplierHotel SupplierHotel @relation(fields: [supplierHotelId], references: [id], onDelete: Cascade)
+
+  @@index([masterHotelId])
+  @@index([confidenceScore])
+  @@index([mappingStatus])
+  @@map("hotel_supplier_mappings")
+}
+
+model HotelMappingReview {
+  id              String       @id @default(uuid()) @db.Uuid
+  masterHotelId   String?      @map("master_hotel_id") @db.Uuid
+  supplierHotelId String       @map("supplier_hotel_id") @db.Uuid
+  candidateMasterId String?    @map("candidate_master_id") @db.Uuid
+  confidenceScore Decimal      @map("confidence_score") @db.Decimal(5, 2)
+  scoringBreakdown Json        @map("scoring_breakdown")
+  matchLevel      MatchLevel   @map("match_level")
+  action          ReviewAction?
+  status          String       @default("pending")
+  reviewerNotes   String?      @map("reviewer_notes")
+  reviewedBy      String?      @map("reviewed_by")
+  reviewedAt      DateTime?    @map("reviewed_at")
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  masterHotel MasterHotel? @relation(fields: [masterHotelId], references: [id])
+
+  @@index([status])
+  @@index([supplierHotelId])
+  @@map("hotel_mapping_reviews")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GEO DATA (PostGIS — geometry via migration)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model HotelGeoData {
+  id              String   @id @default(uuid()) @db.Uuid
+  masterHotelId   String   @unique @map("master_hotel_id") @db.Uuid
+  latitude        Decimal  @db.Decimal(10, 7)
+  longitude       Decimal  @db.Decimal(10, 7)
+  geoHash         String   @map("geo_hash") @db.VarChar(12)
+  countryCode     String   @map("country_code") @db.VarChar(3)
+  countryName     String?  @map("country_name")
+  cityName        String?  @map("city_name")
+  district        String?
+  resortDistrict  String?  @map("resort_district")
+  postalCode      String?  @map("postal_code")
+  geoPrecision    String?  @map("geo_precision")
+  nearbyPoi       Json?    @map("nearby_poi")
+  source          ContentProvider?
+  sourceConfidence DataConfidence @default(MEDIUM) @map("source_confidence")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  masterHotel MasterHotel @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+
+  @@index([geoHash])
+  @@index([countryCode, cityName])
+  @@index([resortDistrict])
+  @@map("hotel_geo_data")
+}
+
+model ResortGeoEnrichment {
+  id                    String   @id @default(uuid()) @db.Uuid
+  masterHotelId         String   @unique @map("master_hotel_id") @db.Uuid
+  distanceToSeaMeters   Int?     @map("distance_to_sea_meters")
+  distanceToAirportKm   Decimal? @map("distance_to_airport_km") @db.Decimal(8, 2)
+  coastlineProximity    String?  @map("coastline_proximity")
+  sunsetSide            Boolean? @map("sunset_side")
+  sunriseSide           Boolean? @map("sunrise_side")
+  islandClassification  String?  @map("island_classification")
+  resortZone            String?  @map("resort_zone")
+  source                ContentProvider?
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  masterHotel MasterHotel @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+
+  @@map("resort_geo_enrichment")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BEACH & RESORT INTELLIGENCE
+// ─────────────────────────────────────────────────────────────────────────────
+
+model ResortBeachInfo {
+  id                    String                @id @default(uuid()) @db.Uuid
+  masterHotelId         String                @unique @map("master_hotel_id") @db.Uuid
+  beachType             BeachType?            @map("beach_type")
+  beachDistanceCategory BeachDistanceCategory? @map("beach_distance_category")
+  beachSurface          BeachSurface?         @map("beach_surface")
+  seaEntranceType       SeaEntranceType?      @map("sea_entrance_type")
+  beachAmenities        Json?                 @map("beach_amenities")
+  familyBeachSuitable   Boolean?              @map("family_beach_suitable")
+  snorkelingSuitable    Boolean?              @map("snorkeling_suitable")
+  divingSuitable        Boolean?              @map("motion_suitable") // legacy column name
+  beachQualityScore     Decimal?              @map("beach_quality_score") @db.Decimal(5, 2)
+  nearbyBeaches         Json?                 @map("nearby_beaches")
+  lagoonInfo            Json?                 @map("lagoon_info")
+  reefInfo              Json?                 @map("reef_info")
+  source                ContentProvider?
+  sourceConfidence      DataConfidence        @default(MEDIUM) @map("source_confidence")
+  createdAt             DateTime              @default(now()) @map("created_at")
+  updatedAt             DateTime              @updatedAt @map("updated_at")
+
+  masterHotel MasterHotel @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+
+  @@map("resort_beach_info")
+}
+
+model ResortInfrastructure {
+  id                  String   @id @default(uuid()) @db.Uuid
+  masterHotelId       String   @unique @map("master_hotel_id") @db.Uuid
+  hasWaterpark        Boolean  @default(false) @map("has_waterpark")
+  hasKidsClub         Boolean  @default(false) @map("has_kids_club")
+  hasFamilyInfra      Boolean  @default(false) @map("has_family_infra")
+  hasAdultsOnlyZone   Boolean  @default(false) @map("has_adults_only_zone")
+  spaDetails          Json?    @map("spa_details")
+  sportsInfra         Json?    @map("sports_infra")
+  hasTennis           Boolean  @default(false) @map("has_tennis")
+  hasGolf             Boolean  @default(false) @map("has_golf")
+  hasDivingCenter     Boolean  @default(false) @map("has_diving_center")
+  hasMarinaAccess     Boolean  @default(false) @map("has_marina_access")
+  allInclusiveDetails Json?    @map("all_inclusive_details")
+  ultraAiDetails      Json?    @map("ultra_ai_details")
+  vipServices         Json?    @map("vip_services")
+  hasPrivateVillas    Boolean  @default(false) @map("has_private_villas")
+  hasOverwaterVillas  Boolean  @default(false) @map("has_overwater_villas")
+  conferenceFacilities Json?   @map("conference_facilities")
+  source              ContentProvider?
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  masterHotel MasterHotel @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+
+  @@map("resort_infrastructure")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DESCRIPTIONS & AMENITIES
+// ─────────────────────────────────────────────────────────────────────────────
+
+model HotelDescription {
+  id              String          @id @default(uuid()) @db.Uuid
+  masterHotelId   String          @map("master_hotel_id") @db.Uuid
+  language        ContentLanguage
+  descriptionType String          @map("description_type")
+  content         String          @db.Text
+  isCanonical     Boolean         @default(false) @map("is_canonical")
+  isAiGenerated   Boolean         @default(false) @map("is_ai_generated")
+  aiConfidence    Decimal?        @map("ai_confidence") @db.Decimal(5, 2)
+  source          ContentProvider?
+  sourcePriority  Int?            @map("source_priority")
+  dataConfidence  DataConfidence  @default(MEDIUM) @map("data_confidence")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  masterHotel MasterHotel @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+
+  @@unique([masterHotelId, language, descriptionType, isCanonical])
+  @@index([masterHotelId, language])
+  @@map("hotel_descriptions")
+}
+
+model HotelAmenity {
+  id              String          @id @default(uuid()) @db.Uuid
+  masterHotelId   String          @map("master_hotel_id") @db.Uuid
+  amenityCode     String          @map("amenity_code")
+  amenityName     String          @map("amenity_name")
+  category        String?
+  isCanonical     Boolean         @default(true) @map("is_canonical")
+  source          ContentProvider?
+  sourcePriority  Int?            @map("source_priority")
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  masterHotel MasterHotel @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+
+  @@unique([masterHotelId, amenityCode])
+  @@index([amenityCode])
+  @@map("hotel_amenities")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PHOTOS (metadata in PG, blobs in object storage)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model HotelPhoto {
+  id                String        @id @default(uuid()) @db.Uuid
+  masterHotelId     String        @map("master_hotel_id") @db.Uuid
+  category          PhotoCategory @default(OTHER)
+  storageKey        String        @map("storage_key")
+  cdnUrl            String?       @map("cdn_url")
+  thumbnailUrl      String?       @map("thumbnail_url")
+  width             Int?
+  height            Int?
+  aspectRatio       Decimal?      @map("aspect_ratio") @db.Decimal(6, 4)
+  format            String?       @db.VarChar(10)
+  fileSizeBytes     Int?          @map("file_size_bytes")
+  perceptualHash    String?       @map("perceptual_hash") @db.VarChar(64)
+  contentHash       String?       @map("content_hash") @db.VarChar(64)
+  qualityScore      Decimal?      @map("quality_score") @db.Decimal(5, 2)
+  isPrimary         Boolean       @default(false) @map("is_primary")
+  isDuplicate       Boolean       @default(false) @map("is_duplicate")
+  duplicateOfId     String?       @map("duplicate_of_id") @db.Uuid
+  copyrightMetadata Json?         @map("copyright_metadata")
+  source            ContentProvider?
+  sourcePriority    Int?          @map("source_priority")
+  sourceReliability Decimal?      @map("source_reliability") @db.Decimal(5, 2)
+  roomId            String?       @map("room_id") @db.Uuid
+  sortOrder         Int           @default(0) @map("sort_order")
+  createdAt         DateTime      @default(now()) @map("created_at")
+
+  masterHotel MasterHotel @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+  room        HotelRoom?  @relation(fields: [roomId], references: [id])
+
+  @@index([masterHotelId, category])
+  @@index([perceptualHash])
+  @@index([contentHash])
+  @@index([isPrimary])
+  @@map("hotel_photos")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ROOMS (future room mapping ready)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model HotelRoomType {
+  id              String   @id @default(uuid()) @db.Uuid
+  masterHotelId   String   @map("master_hotel_id") @db.Uuid
+  code            String
+  name            String
+  normalizedName  String?  @map("normalized_name")
+  maxOccupancy    Int?     @map("max_occupancy")
+  bedConfiguration Json?   @map("bed_configuration")
+  viewType        String?  @map("view_type")
+  mealPlan        String?  @map("meal_plan")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  masterHotel MasterHotel @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+  rooms       HotelRoom[]
+
+  @@unique([masterHotelId, code])
+  @@map("hotel_room_types")
+}
+
+model HotelRoom {
+  id              String   @id @default(uuid()) @db.Uuid
+  masterHotelId   String   @map("master_hotel_id") @db.Uuid
+  roomTypeId      String?  @map("room_type_id") @db.Uuid
+  externalRoomId  String?  @map("external_room_id")
+  name            String
+  normalizedName  String?  @map("normalized_name")
+  description     String?  @db.Text
+  maxOccupancy    Int?     @map("max_occupancy")
+  sizeSqm         Decimal? @map("size_sqm") @db.Decimal(8, 2)
+  bedConfiguration Json?   @map("bed_configuration")
+  viewType        String?  @map("view_type")
+  amenities       Json?
+  source          ContentProvider?
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  masterHotel MasterHotel    @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+  roomType    HotelRoomType? @relation(fields: [roomTypeId], references: [id])
+  photos      HotelPhoto[]
+
+  @@index([masterHotelId])
+  @@index([roomTypeId])
+  @@map("hotel_rooms")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// QUALITY & CONTENT ATTRIBUTION
+// ─────────────────────────────────────────────────────────────────────────────
+
+model HotelQualityScore {
+  id                    String   @id @default(uuid()) @db.Uuid
+  masterHotelId         String   @unique @map("master_hotel_id") @db.Uuid
+  overallScore          Decimal  @map("overall_score") @db.Decimal(5, 2)
+  photoScore            Decimal? @map("photo_score") @db.Decimal(5, 2)
+  descriptionScore      Decimal? @map("description_score") @db.Decimal(5, 2)
+  geoPrecisionScore     Decimal? @map("geo_precision_score") @db.Decimal(5, 2)
+  amenitiesScore        Decimal? @map("amenities_score") @db.Decimal(5, 2)
+  roomCompletenessScore Decimal? @map("room_completeness_score") @db.Decimal(5, 2)
+  mappingConfidenceScore Decimal? @map("mapping_confidence_score") @db.Decimal(5, 2)
+  beachContentScore     Decimal? @map("beach_content_score") @db.Decimal(5, 2)
+  scoreBreakdown        Json?    @map("score_breakdown")
+  calculatedAt          DateTime @default(now()) @map("calculated_at")
+
+  masterHotel MasterHotel @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+
+  @@map("hotel_quality_scores")
+}
+
+model HotelContentSource {
+  id              String          @id @default(uuid()) @db.Uuid
+  masterHotelId   String          @map("master_hotel_id") @db.Uuid
+  provider        ContentProvider
+  fieldName       String          @map("field_name")
+  fieldValue      String?         @map("field_value") @db.Text
+  sourcePriority  Int             @map("source_priority")
+  reliabilityScore Decimal        @map("reliability_score") @db.Decimal(5, 2)
+  confidence      DataConfidence  @default(MEDIUM)
+  capturedAt      DateTime        @default(now()) @map("captured_at")
+  isCanonical     Boolean         @default(false) @map("is_canonical")
+
+  masterHotel MasterHotel @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+
+  @@index([masterHotelId, fieldName])
+  @@index([provider])
+  @@map("hotel_content_sources")
+}
+
+model CanonicalFieldAttribution {
+  id              String          @id @default(uuid()) @db.Uuid
+  masterHotelId   String          @map("master_hotel_id") @db.Uuid
+  fieldName       String          @map("field_name")
+  fieldValue      Json            @map("field_value")
+  source          ContentProvider
+  sourcePriority  Int             @map("source_priority")
+  reliabilityScore Decimal        @map("reliability_score") @db.Decimal(5, 2)
+  confidence      DataConfidence  @default(MEDIUM)
+  version         Int             @default(1)
+  previousValue   Json?           @map("previous_value")
+  changedAt       DateTime        @default(now()) @map("changed_at")
+
+  masterHotel MasterHotel @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+
+  @@unique([masterHotelId, fieldName])
+  @@index([fieldName])
+  @@map("canonical_field_attributions")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TAXONOMY / TAGS
+// ─────────────────────────────────────────────────────────────────────────────
+
+model HotelTag {
+  id            String   @id @default(uuid()) @db.Uuid
+  masterHotelId String   @map("master_hotel_id") @db.Uuid
+  tagCode       String   @map("tag_code")
+  tagName       String   @map("tag_name")
+  source        ContentProvider?
+  isAiGenerated Boolean  @default(false) @map("is_ai_generated")
+  confidence    Decimal? @db.Decimal(5, 2)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  masterHotel MasterHotel @relation(fields: [masterHotelId], references: [id], onDelete: Cascade)
+
+  @@unique([masterHotelId, tagCode])
+  @@index([tagCode])
+  @@map("hotel_tags")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BRAND / CHAIN INTELLIGENCE
+// ─────────────────────────────────────────────────────────────────────────────
+
+model HotelBrand {
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String   @unique
+  normalizedName  String   @map("normalized_name")
+  parentChainId   String?  @map("parent_chain_id") @db.Uuid
+  aliases         Json?
+  segment         HotelSegment?
+  isLuxury        Boolean  @default(false) @map("is_luxury")
+  isResortBrand   Boolean  @default(false) @map("is_resort_brand")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  parentChain HotelChain? @relation(fields: [parentChainId], references: [id])
+
+  @@index([normalizedName])
+  @@map("hotel_brands")
+}
+
+model HotelChain {
+  id             String   @id @default(uuid()) @db.Uuid
+  name           String   @unique
+  normalizedName String   @map("normalized_name")
+  aliases        Json?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  brands HotelBrand[]
+
+  @@map("hotel_chains")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// JOB TRACKING & OBSERVABILITY
+// ─────────────────────────────────────────────────────────────────────────────
+
+model IngestionJobLog {
+  id            String          @id @default(uuid()) @db.Uuid
+  jobId         String          @map("job_id")
+  queueName     String          @map("queue_name")
+  provider      ContentProvider?
+  jobType       String          @map("job_type")
+  status        JobStatus       @default(QUEUED)
+  payload       Json?
+  result        Json?
+  errorMessage  String?         @map("error_message") @db.Text
+  attempts      Int             @default(0)
+  startedAt     DateTime?       @map("started_at")
+  completedAt   DateTime?       @map("completed_at")
+  createdAt     DateTime        @default(now()) @map("created_at")
+
+  @@index([jobId])
+  @@index([queueName, status])
+  @@index([provider])
+  @@map("ingestion_job_logs")
+}
+
+model PlatformMetric {
+  id         String   @id @default(uuid()) @db.Uuid
+  metricName String   @map("metric_name")
+  metricValue Decimal @map("metric_value") @db.Decimal(18, 4)
+  dimensions Json?
+  recordedAt DateTime @default(now()) @map("recorded_at")
+
+  @@index([metricName, recordedAt])
+  @@map("platform_metrics")
+}

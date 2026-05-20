@@ -1,0 +1,165 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: hotelier-postgres
+    environment:
+      POSTGRES_USER: hotelier
+      POSTGRES_PASSWORD: hotelier_secret
+      POSTGRES_DB: hotelier_content
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U hotelier -d hotelier_content']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: hotelier-redis
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  opensearch:
+    image: opensearchproject/opensearch:2.19.0
+    container_name: hotelier-opensearch
+    environment:
+      - discovery.type=single-node
+      - plugins.security.disabled=true
+      - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - '9200:9200'
+      - '9600:9600'
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -sf http://localhost:9200/_cluster/health || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  minio:
+    image: minio/minio:latest
+    container_name: hotelier-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: hotelier
+      MINIO_ROOT_PASSWORD: hotelier_minio_secret
+    ports:
+      - '9000:9000'
+      - '9001:9001'
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  hotel-content-api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    container_name: hotel-content-api
+    env_file: .env
+    ports:
+      - '3000:3000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles:
+      - app
+
+  hotel-content-worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+      args:
+        APP_NAME: hotel-content-worker
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles:
+      - workers
+
+  hotel-mapping-worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+      args:
+        APP_NAME: hotel-mapping-worker
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles:
+      - workers
+
+  hotel-enrichment-worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+      args:
+        APP_NAME: hotel-enrichment-worker
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles:
+      - workers
+
+  hotel-media-worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+      args:
+        APP_NAME: hotel-media-worker
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    profiles:
+      - workers
+
+  hotel-search-indexer:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+      args:
+        APP_NAME: hotel-search-indexer
+    env_file: .env
+    depends_on:
+      opensearch:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles:
+      - workers
+
+volumes:
+  postgres_data:
+  redis_data:
+  opensearch_data:
+  minio_data:
